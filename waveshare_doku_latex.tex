@@ -142,6 +142,9 @@ ESPHome supports wireless firmware updates via port 3232.
 \begin{itemize}[topsep=2pt]
   \item Python venv with ESPHome: \texttt{/home/gh/python/venv\_py311}
   \item YAML config: \texttt{/home/gh/python/waveshare\_esphome.yaml}
+  \item Custom C header: \texttt{/home/gh/python/open\_wifi\_scan.h}
+        (included automatically via \texttt{includes:} in the YAML — must be
+        in the same directory as the YAML file)
   \item Device on the same network and port 3232 reachable
 \end{itemize}
 
@@ -151,7 +154,7 @@ ESPHome supports wireless firmware updates via port 3232.
 # 1. Activate venv
 source /home/gh/python/venv_py311/bin/activate
 
-# 2. Compile YAML
+# 2. Compile YAML (open_wifi_scan.h is picked up automatically)
 esphome compile /home/gh/python/waveshare_esphome.yaml
 
 # 3. OTA upload (IP or mDNS name)
