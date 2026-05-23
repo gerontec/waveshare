@@ -80,6 +80,10 @@ body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', sans-serif;
 </style>
 </head>
 <body>
+<div style="background:#161b22;border-bottom:1px solid #30363d;padding:6px 16px;font-size:.8rem;color:#8b949e">
+  Other devices:
+  <a href="https://heissa.de/mr60bha2/" style="color:#58a6ff;margin-left:8px">🫀 MR60BHA2 Vital Radar</a>
+</div>
 <div class="container py-4" style="max-width:700px">
 
   <!-- Header -->
