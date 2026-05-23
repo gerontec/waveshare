@@ -1,0 +1,259 @@
+substitutions:
+  device_name: waveshare-relay
+  mqtt_broker: 192.168.178.218
+  wifi_ssid: f24
+  wifi_password: "YOUR_WIFI_PASSWORD"
+  ota_password: waveshare2026
+
+esphome:
+  name: ${device_name}
+  friendly_name: Waveshare Relay 6CH
+  includes:
+    - open_wifi_scan.h
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: pub_status
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  framework:
+    type: arduino
+
+network:
+  enable_ipv6: true
+
+logger:
+  baud_rate: 0
+
+ota:
+  - platform: esphome
+    password: ${ota_password}
+
+wifi:
+  id: wifi_comp
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+  reboot_timeout: 5min
+  ap:
+    ssid: Waveshare-AP
+    password: ${ota_password}
+
+globals:
+  - id: current_stufe
+    type: int
+    restore_value: false
+    initial_value: '0'
+
+output:
+  - platform: gpio
+    id: buzzer_out
+    pin: GPIO21
+
+script:
+  - id: beep
+    mode: single
+    then:
+      - output.turn_on: buzzer_out
+      - delay: 50ms
+      - output.turn_off: buzzer_out
+
+  - id: pub_status
+    mode: restart
+    then:
+      - delay: 100ms
+      - lambda: |-
+          const int watt_table[] = {0, 1500, 3000, 4500, 6000, 7500, 9000};
+          int stufe = id(current_stufe);
+          if (stufe < 0 || stufe > 6) stufe = 0;
+
+          int ch[6] = {
+            id(relay_ch1).state ? 1 : 0,
+            id(relay_ch2).state ? 1 : 0,
+            id(relay_ch3).state ? 1 : 0,
+            id(relay_ch4).state ? 1 : 0,
+            id(relay_ch5).state ? 1 : 0,
+            id(relay_ch6).state ? 1 : 0,
+          };
+          int status_word = 0;
+          for (int i = 0; i < 6; i++) status_word |= (ch[i] << i);
+
+          char ip4[16] = "0.0.0.0";
+          char ip6[41] = "";
+          auto addrs = id(wifi_comp).get_ip_addresses();
+          for (auto &a : addrs) {
+            if (!a.is_set()) continue;
+            std::string s = a.str();
+            if (s.find(':') == std::string::npos && ip4[0] == '0')
+              strncpy(ip4, s.c_str(), 15);
+            else if (s.find(':') != std::string::npos && ip6[0] == '\0')
+              strncpy(ip6, s.c_str(), 40);
+          }
+
+          char json[420];
+          snprintf(json, sizeof(json),
+            "{\"CH1\":%d,\"CH2\":%d,\"CH3\":%d,\"CH4\":%d,\"CH5\":%d,\"CH6\":%d,"
+            "\"STATUS\":%d,\"STUFE\":%d,\"WATT\":%d,\"UPTIME\":%lu,"
+            "\"IP\":\"%s\",\"IP6\":\"%s\",\"MEM_FREE\":%lu}",
+            ch[0],ch[1],ch[2],ch[3],ch[4],ch[5],
+            status_word, stufe, watt_table[stufe],
+            (unsigned long)(millis() / 1000),
+            ip4, ip6,
+            (unsigned long)ESP.getFreeHeap()
+          );
+          id(mqtt_client).publish("waveshare/status", json);
+
+switch:
+  - platform: gpio
+    id: relay_ch1
+    name: CH1
+    pin: GPIO1
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: pub_status
+      - script.execute: beep
+    on_turn_off:
+      - script.execute: pub_status
+
+  - platform: gpio
+    id: relay_ch2
+    name: CH2
+    pin: GPIO2
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: pub_status
+      - script.execute: beep
+    on_turn_off:
+      - script.execute: pub_status
+
+  - platform: gpio
+    id: relay_ch3
+    name: CH3
+    pin: GPIO41
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: pub_status
+      - script.execute: beep
+    on_turn_off:
+      - script.execute: pub_status
+
+  - platform: gpio
+    id: relay_ch4
+    name: CH4
+    pin: GPIO42
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: pub_status
+      - script.execute: beep
+    on_turn_off:
+      - script.execute: pub_status
+
+  - platform: gpio
+    id: relay_ch5
+    name: CH5
+    pin: GPIO45
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: pub_status
+      - script.execute: beep
+    on_turn_off:
+      - script.execute: pub_status
+
+  - platform: gpio
+    id: relay_ch6
+    name: CH6
+    pin: GPIO46
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: pub_status
+      - script.execute: beep
+    on_turn_off:
+      - script.execute: pub_status
+
+mqtt:
+  id: mqtt_client
+  broker: ${mqtt_broker}
+  port: 1883
+  client_id: waveshare_relay
+  keepalive: 60s
+  reboot_timeout: 15min
+  discovery: false
+  on_connect:
+    then:
+      - script.execute: pub_status
+  on_message:
+
+    # Heizstab: waveshare/heizstab {"STUFE": 3}
+    - topic: waveshare/heizstab
+      then:
+        - lambda: |-
+            const char* p = strstr(x.c_str(), "STUFE");
+            if (!p) p = strstr(x.c_str(), "stufe");
+            if (!p) return;
+            p = strchr(p, ':');
+            if (!p) return;
+            int stufe = atoi(p + 1);
+            if (stufe < 0 || stufe > 6) return;
+            id(current_stufe) = stufe;
+            const int masks[] = {0b000000, 0b000001, 0b000011, 0b000111,
+                                  0b001111, 0b011111, 0b111111};
+            int m = masks[stufe];
+            (m>>0)&1 ? id(relay_ch1).turn_on() : id(relay_ch1).turn_off();
+            (m>>1)&1 ? id(relay_ch2).turn_on() : id(relay_ch2).turn_off();
+            (m>>2)&1 ? id(relay_ch3).turn_on() : id(relay_ch3).turn_off();
+            (m>>3)&1 ? id(relay_ch4).turn_on() : id(relay_ch4).turn_off();
+            (m>>4)&1 ? id(relay_ch5).turn_on() : id(relay_ch5).turn_off();
+            (m>>5)&1 ? id(relay_ch6).turn_on() : id(relay_ch6).turn_off();
+
+    # Alle Relais: waveshare/relay/all {"ALL": 1}
+    - topic: waveshare/relay/all
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (!p) return;
+            bool on = atoi(p + 1) != 0;
+            on ? id(relay_ch1).turn_on() : id(relay_ch1).turn_off();
+            on ? id(relay_ch2).turn_on() : id(relay_ch2).turn_off();
+            on ? id(relay_ch3).turn_on() : id(relay_ch3).turn_off();
+            on ? id(relay_ch4).turn_on() : id(relay_ch4).turn_off();
+            on ? id(relay_ch5).turn_on() : id(relay_ch5).turn_off();
+            on ? id(relay_ch6).turn_on() : id(relay_ch6).turn_off();
+            if (!on) id(current_stufe) = 0;
+
+    # Einzelrelais waveshare/relay/1 .. /6
+    - topic: waveshare/relay/1
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (p) { atoi(p+1) ? id(relay_ch1).turn_on() : id(relay_ch1).turn_off(); }
+    - topic: waveshare/relay/2
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (p) { atoi(p+1) ? id(relay_ch2).turn_on() : id(relay_ch2).turn_off(); }
+    - topic: waveshare/relay/3
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (p) { atoi(p+1) ? id(relay_ch3).turn_on() : id(relay_ch3).turn_off(); }
+    - topic: waveshare/relay/4
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (p) { atoi(p+1) ? id(relay_ch4).turn_on() : id(relay_ch4).turn_off(); }
+    - topic: waveshare/relay/5
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (p) { atoi(p+1) ? id(relay_ch5).turn_on() : id(relay_ch5).turn_off(); }
+    - topic: waveshare/relay/6
+      then:
+        - lambda: |-
+            const char* p = strchr(x.c_str(), ':');
+            if (p) { atoi(p+1) ? id(relay_ch6).turn_on() : id(relay_ch6).turn_off(); }
+
+interval:
+  - interval: 30s
+    then:
+      - script.execute: pub_status
