@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waveshare API Docs</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', sans-serif; }
+  nav {
+    background: #161b22; border-bottom: 1px solid #30363d;
+    padding: 12px 24px; display: flex; align-items: center; gap: 16px;
+    position: sticky; top: 0; z-index: 100;
+  }
+  nav span { font-weight: 700; font-size: 1rem; }
+  .tab-btn {
+    background: none; border: 1px solid #30363d; color: #8b949e;
+    padding: 6px 16px; border-radius: 6px; cursor: pointer; font-size: 0.9rem;
+    transition: all 0.2s;
+  }
+  .tab-btn.active { background: #1f6feb; border-color: #1f6feb; color: white; }
+  .tab-btn:hover:not(.active) { border-color: #58a6ff; color: #58a6ff; }
+  .links { margin-left: auto; display: flex; gap: 8px; }
+  .links a {
+    font-size: 0.8rem; color: #8b949e; text-decoration: none;
+    padding: 4px 10px; border: 1px solid #30363d; border-radius: 4px;
+  }
+  .links a:hover { color: #58a6ff; border-color: #58a6ff; }
+  #panel-openapi, #panel-asyncapi { display: none; height: calc(100vh - 57px); }
+  #panel-openapi.active, #panel-asyncapi.active { display: block; }
+  iframe { width: 100%; height: 100%; border: none; }
+</style>
+</head>
+<body>
+
+<nav>
+  <span>⚡ Waveshare API Docs</span>
+  <button class="tab-btn active" onclick="show('openapi')">
+    🔵 OpenAPI 3.1 — REST (api.php)
+  </button>
+  <button class="tab-btn" onclick="show('asyncapi')">
+    🟣 AsyncAPI 2.6 — MQTT Topics
+  </button>
+  <div class="links">
+    <a href="openapi.yaml" target="_blank">openapi.yaml</a>
+    <a href="asyncapi.yaml" target="_blank">asyncapi.yaml</a>
+    <a href="index.html">Doku</a>
+    <a href="dashboard.php">Dashboard</a>
+  </div>
+</nav>
+
+<div id="panel-openapi" class="active">
+  <iframe id="frame-openapi" src="swagger-ui.html"></iframe>
+</div>
+<div id="panel-asyncapi">
+  <iframe id="frame-asyncapi" src="asyncapi-ui.html"></iframe>
+</div>
+
+<script>
+function show(tab) {
+  document.querySelectorAll('.tab-btn').forEach((b,i) => b.classList.toggle('active', ['openapi','asyncapi'][i] === tab));
+  document.getElementById('panel-openapi').classList.toggle('active', tab === 'openapi');
+  document.getElementById('panel-asyncapi').classList.toggle('active', tab === 'asyncapi');
+}
+</script>
+</body>
+</html>

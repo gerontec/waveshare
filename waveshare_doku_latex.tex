@@ -1,0 +1,383 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[ngerman]{babel}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{array}
+
+\geometry{margin=2.5cm}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  urlcolor=blue,
+  pdftitle={Systemdokumentation Waveshare ESP32-S3 Relay-6CH},
+}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{commentcolor}{RGB}{100,100,100}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=flexible,
+  keepspaces=true,
+  showstringspaces=false,
+  commentstyle=\color{commentcolor},
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  extendedchars=true,
+  literate={ä}{{\"{a}}}1 {ö}{{\"{o}}}1 {ü}{{\"{u}}}1
+           {Ä}{{\"{A}}}1 {Ö}{{\"{O}}}1 {Ü}{{\"{U}}}1
+           {ß}{{\ss{}}}1,
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{Waveshare ESP32-S3 Relay-6CH}
+\lhead{Systemdokumentation}
+\rfoot{\thepage}
+\lfoot{2026-05-22}
+
+\title{
+  \vspace{-1cm}
+  {\large Systemdokumentation}\\[6pt]
+  {\LARGE Waveshare ESP32-S3-Relay-6CH}\\[4pt]
+  {\normalsize Heizstab-Steuerung · ESPHome · MQTT-Bridge · Web-API}\\[4pt]
+  {\small Stand: 2026-05-22 \hspace{1em}
+    \href{https://heissa.de/waveshare/}{https://heissa.de/waveshare/}}
+}
+\date{}
+\author{}
+
+\begin{document}
+\maketitle\thispagestyle{fancy}
+
+\tableofcontents
+\vspace{1em}
+
+% ---------------------------------------------------------------------------
+\section{Konzept \& Zielsetzung}
+
+Ein Waveshare ESP32-S3-Relay-6CH steuert einen dreiphasigen Heizstab mit
+6 Leistungsstufen (0–9000\,W). Die Steuerung ist über das öffentliche Internet
+erreichbar, obwohl MQTT-Broker und ESP32 ausschließlich im lokalen Heimnetz
+(192.168.178.x) liegen.
+
+\textbf{Firmware:} ESPHome (Arduino-Framework) — stabil, OTA-fähig, kein manuelles
+Reset erforderlich.
+
+\textbf{Lösung:} Eine Bridge auf dem lokalen Raspberry-Pi abonniert die Gerätedaten
+und pushed sie bei jedem Publish an den öffentlichen Webserver \texttt{heissa.de}.
+Steuerbefehle vom Browser werden dort zwischengespeichert und von der Bridge
+innerhalb von 3\,Sekunden per MQTT an den ESP32 weitergeleitet – ohne VPN,
+ohne direkte Netzwerkverbindung von außen.
+
+% ---------------------------------------------------------------------------
+\section{Hardware}
+
+\begin{tabular}{@{}lp{9cm}@{}}
+\toprule
+\textbf{Komponente} & \textbf{Details} \\
+\midrule
+ESP32-S3-Relay-6CH & Waveshare; 6× Relais (GPIO\,1, 2, 41, 42, 45, 46);
+                     RS485; Buzzer GPIO\,21 \\
+Firmware           & ESPHome 2026.5 · Arduino-Framework · OTA Port 3232 \\
+Heizstab           & 3-phasig, max. 9000\,W; 6 Stufen à +1500\,W per Relais-Bitmaske \\
+MQTT-Broker        & Mosquitto auf Raspberry Pi · 192.168.178.218:1883 ·
+                     Hostname: \texttt{kellertreppe} \\
+Bridge             & Python-Script auf Pi · systemd-Service:
+                     \texttt{waveshare-bridge.service} \\
+Web-Frontend       & Apache/PHP auf heissa.de · \texttt{/home/www/waveshare/} \\
+\bottomrule
+\end{tabular}
+
+% ---------------------------------------------------------------------------
+\section{Systemarchitektur}
+
+Der vollständige Datenfluss ist in Abbildung~1 dargestellt. Der ESP32
+kommuniziert ausschließlich lokal mit dem MQTT-Broker. Der Bridge-Service
+auf dem Pi übernimmt die Weiterleitung ins Internet.
+
+\clearpage
+\thispagestyle{fancy}
+\begin{figure}[p]
+  \centering
+  \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{arch.pdf}
+  \caption{Systemarchitektur – vollständiger Datenfluss}
+\end{figure}
+\clearpage
+
+% ---------------------------------------------------------------------------
+\section{WiFi-Verbindung}
+
+Das Gerät sucht beim Start automatisch nach einem offenen WLAN (ohne Passwort):
+
+\begin{enumerate}[topsep=2pt]
+  \item \textbf{Scan} aller Kanäle (ca.\ 4\,s, max.\ 11\,s Timeout)
+  \item Bestes offenes Netz (höchste RSSI) wird bevorzugt verbunden
+  \item \textbf{Fallback:} Heimnetz \texttt{f24} mit Passwort, falls kein
+        offenes Netz gefunden
+  \item \textbf{AP-Fallback:} Eigener Hotspot \texttt{Waveshare-AP} (Passwort:
+        OTA-Passwort), falls auch das Heimnetz nicht erreichbar
+\end{enumerate}
+
+IPv6 ist aktiviert. Das Statusfeld \texttt{IP6} im MQTT-Publish enthält die
+Link-Local- oder Global-Unicast-Adresse.
+
+% ---------------------------------------------------------------------------
+\section{OTA-Update (Over-the-Air)}
+
+ESPHome unterstützt drahtlose Firmware-Updates über Port 3232.
+
+\subsection*{Voraussetzungen}
+\begin{itemize}[topsep=2pt]
+  \item Python-Venv mit ESPHome: \texttt{/home/gh/python/venv\_py311}
+  \item YAML-Konfig: \texttt{/home/gh/python/waveshare\_esphome.yaml}
+  \item Gerät im selben Netz und Port 3232 erreichbar
+\end{itemize}
+
+\subsection*{Update-Workflow}
+
+\begin{lstlisting}[language=bash]
+# 1. Venv aktivieren
+source /home/gh/python/venv_py311/bin/activate
+
+# 2. YAML kompilieren
+esphome compile /home/gh/python/waveshare_esphome.yaml
+
+# 3. OTA-Upload (IP oder mDNS-Name)
+esphome upload /home/gh/python/waveshare_esphome.yaml \
+    --device 192.168.178.187
+
+# Alternativ mit mDNS (falls im selben Netz):
+esphome upload /home/gh/python/waveshare_esphome.yaml \
+    --device waveshare-relay.local
+\end{lstlisting}
+
+\subsection*{Erstflash (seriell, nur einmalig nötig)}
+
+Beim ersten Flash muss das Board in den ROM-Bootloader:
+BOOT-Taste halten, USB-Kabel einstecken, loslassen.
+
+\begin{lstlisting}[language=bash]
+# Binär liegt unter:
+FIRMWARE=/home/gh/python/.esphome/build/waveshare-relay/ \
+    .pioenvs/waveshare-relay/firmware.factory.bin
+
+/home/gh/python/venv_py311/bin/esptool \
+    --chip esp32s3 --port /dev/ttyACM0 --baud 460800 \
+    --before no-reset \
+    write-flash 0x0 $FIRMWARE
+\end{lstlisting}
+
+Nach dem ersten ESPHome-Flash sind alle weiteren Updates nur noch per OTA nötig.
+
+% ---------------------------------------------------------------------------
+\section{Datenfluss}
+
+\subsection{Status-Richtung (ESP32 → Browser)}
+
+\begin{lstlisting}
+ESP32 publiziert alle 30 s + bei jedem Relais-Schaltvorgang:
+  Topic:   waveshare/status
+  Payload: JSON (siehe Abschnitt 7)
+
+Bridge empfängt via MQTT-Subscribe
+  -> POST api.php?action=push -> speichert in data/status.json
+
+Browser pollt alle 5 s:
+  GET api.php?action=status -> liest status.json -> Dashboard
+\end{lstlisting}
+
+\subsection{Steuer-Richtung (Browser → ESP32)}
+
+\begin{lstlisting}
+Browser klickt Stufe-Button:
+  POST api.php?action=send_cmd
+  Payload: {"topic": "waveshare/heizstab", "payload": {"STUFE": 3}}
+  -> speichert Befehl in data/cmd.json
+
+Bridge pollt alle 3 s:
+  GET api.php?action=poll_cmd&key=ws_bridge_2026
+  -> holt nächsten Befehl + löscht ihn aus der Queue
+  -> publish via MQTT an waveshare/heizstab
+
+ESP32 empfängt MQTT:
+  -> setzt Relais-Bitmaske -> bestätigt via Status-Publish
+\end{lstlisting}
+
+% ---------------------------------------------------------------------------
+\section{Status-JSON (MQTT \& API)}
+
+Das Gerät sendet folgendes JSON auf \texttt{waveshare/status}:
+
+\begin{lstlisting}[language={}]
+{
+  "CH1": 1,          // Relais 1 (0=aus, 1=ein)
+  "CH2": 1,
+  "CH3": 0,
+  "CH4": 0,
+  "CH5": 0,
+  "CH6": 0,
+  "STATUS": 3,       // Bitmaske (bit0=CH1 .. bit5=CH6)
+  "STUFE": 2,        // Heizstab-Stufe 0–6
+  "WATT": 3000,      // aktuelle Heizleistung in Watt
+  "UPTIME": 396,     // ESP32-Laufzeit in Sekunden
+  "IP": "192.168.178.187",   // IPv4-Adresse
+  "IP6": "fe80::32ed:a0ff:fed8:fd44",  // IPv6-Adresse (leer wenn nicht vorhanden)
+  "MEM_FREE": 165232,  // freier Heap in Bytes
+  "_received": "2026-05-22T08:35:48+00:00"  // Zeitstempel Bridge-Empfang
+}
+\end{lstlisting}
+
+% ---------------------------------------------------------------------------
+\section{MQTT-Topics}
+
+\textbf{Broker:} 192.168.178.218:1883
+
+\begin{tabular}{@{}llp{5.5cm}@{}}
+\toprule
+\textbf{Topic} & \textbf{Richtung} & \textbf{Beschreibung} \\
+\midrule
+\texttt{waveshare/status}     & ESP32 → Broker & Vollstatus alle 30\,s + bei Relaisänderung \\
+\texttt{waveshare/heizstab}   & Broker → ESP32 & Heizstab-Stufe 0–6 setzen \\
+\texttt{waveshare/relay/1..6} & Broker → ESP32 & Einzelnes Relais schalten \\
+\texttt{waveshare/relay/all}  & Broker → ESP32 & Alle Relais gleichzeitig \\
+\bottomrule
+\end{tabular}
+
+\subsection*{Heizstab-Stufen}
+
+\begin{tabular}{@{}rrlc@{}}
+\toprule
+\textbf{Stufe} & \textbf{Leistung} & \textbf{aktive Relais} & \textbf{Bitmaske} \\
+\midrule
+0 & 0\,W (aus)  & –            & 000000 \\
+1 & 1.500\,W    & CH1          & 000001 \\
+2 & 3.000\,W    & CH1+CH2      & 000011 \\
+3 & 4.500\,W    & CH1–CH3      & 000111 \\
+4 & 6.000\,W    & CH1–CH4      & 001111 \\
+5 & 7.500\,W    & CH1–CH5      & 011111 \\
+6 & 9.000\,W    & alle CH1–CH6 & 111111 \\
+\bottomrule
+\end{tabular}
+
+% ---------------------------------------------------------------------------
+\section{Web-API — \href{https://heissa.de/waveshare/api.php}{heissa.de/waveshare/api.php}}
+
+Alle Endpunkte liefern JSON. Auth nur für Bridge-Endpunkte (API-Key).
+
+\subsection*{\texttt{GET ?action=status}}
+Gibt den letzten vom ESP32 empfangenen Status zurück. Kein API-Key.
+\begin{lstlisting}[language=bash]
+curl https://heissa.de/waveshare/api.php?action=status
+\end{lstlisting}
+
+\subsection*{\texttt{POST ?action=send\_cmd}}
+Stellt einen MQTT-Befehl in die Warteschlange (Bridge holt binnen 3\,s).
+\begin{lstlisting}[language=bash]
+# Heizstab auf Stufe 3 (4500 W):
+curl -X POST https://heissa.de/waveshare/api.php?action=send_cmd \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"waveshare/heizstab","payload":{"STUFE":3}}'
+
+# CH6 einschalten:
+curl -X POST https://heissa.de/waveshare/api.php?action=send_cmd \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"waveshare/relay/6","payload":{"CH6":1}}'
+
+# Alles ausschalten:
+curl -X POST https://heissa.de/waveshare/api.php?action=send_cmd \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"waveshare/heizstab","payload":{"STUFE":0}}'
+\end{lstlisting}
+
+\subsection*{\texttt{GET ?action=poll\_cmd\&key=...} (Bridge-intern)}
+Holt den nächsten Befehl + löscht ihn atomar. API-Key erforderlich.
+
+\subsection*{\texttt{POST ?action=push\&key=...} (Bridge-intern)}
+Bridge überträgt den aktuellen ESP32-Status. API-Key erforderlich.
+
+% ---------------------------------------------------------------------------
+\section{Bridge-Service}
+
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Eigenschaft} & \textbf{Wert} \\
+\midrule
+Script        & \texttt{/home/pi/waveshare\_bridge.py} \\
+Service       & \texttt{/etc/systemd/system/waveshare-bridge.service} \\
+Host          & Raspberry Pi · 192.168.178.218 · \texttt{kellertreppe} \\
+MQTT-Subscribe & \texttt{waveshare/status} \\
+Push-Trigger  & bei jedem MQTT-Status-Publish ($\approx$alle 30\,s) \\
+Command-Poll  & alle 3\,Sekunden gegen api.php \\
+API-Key       & \texttt{ws\_bridge\_2026} \\
+Restart       & automatisch nach 10\,s bei Absturz \\
+\bottomrule
+\end{tabular}
+
+\subsection*{Nützliche Befehle}
+
+\begin{lstlisting}[language=bash]
+# Logs live anzeigen
+ssh pi@192.168.178.218 "sudo journalctl -u waveshare-bridge -f"
+
+# Service-Status prüfen
+ssh pi@192.168.178.218 "sudo systemctl status waveshare-bridge"
+
+# Neustart
+ssh pi@192.168.178.218 "sudo systemctl restart waveshare-bridge"
+
+# OTA-Update (vom Build-Server aus):
+source /home/gh/python/venv_py311/bin/activate
+esphome upload /home/gh/python/waveshare_esphome.yaml \
+    --device 192.168.178.187
+\end{lstlisting}
+
+% ---------------------------------------------------------------------------
+\section{ESPHome-Konfiguration}
+
+Die Firmware-Quelle liegt unter \texttt{/home/gh/python/waveshare\_esphome.yaml}.
+Wichtige Parameter als Substitutions am Dateianfang:
+
+\begin{lstlisting}[language={}]
+substitutions:
+  device_name:  waveshare-relay
+  mqtt_broker:  192.168.178.218
+  wifi_ssid:    f24
+  wifi_password: "9876543210"
+  ota_password: waveshare2026
+\end{lstlisting}
+
+\textbf{Schlüssel-Features der Firmware:}
+\begin{itemize}[topsep=2pt]
+  \item 6 GPIO-Schalter (restore\_mode: ALWAYS\_OFF) mit Buzzer-Feedback
+  \item MQTT-Publish bei Boot, Relaisänderung und alle 30\,s (Intervall)
+  \item Status-JSON mit CH1–CH6, STUFE, WATT, UPTIME, IP, IP6, MEM\_FREE
+  \item Open-WiFi-Scan beim Boot (Custom-Component, Priority 350)
+  \item IPv6 aktiviert (\texttt{network: enable\_ipv6: true})
+  \item ESPHome OTA auf Port 3232 (Passwort: \texttt{waveshare2026})
+  \item WiFi-AP-Fallback: \texttt{Waveshare-AP}
+  \item WiFi-Reboot-Timeout: 5\,min; MQTT-Reboot-Timeout: 15\,min
+\end{itemize}
+
+\vfill
+\hrule
+\vspace{4pt}
+{\small Erstellt: 2026-05-22 \hfill
+\href{https://heissa.de/waveshare/}{https://heissa.de/waveshare/} \hfill
+Dashboard: \texttt{dashboard.php}}
+
+\end{document}

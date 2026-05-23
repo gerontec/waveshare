@@ -1,0 +1,219 @@
+asyncapi: 2.6.0
+
+info:
+  title: Waveshare ESP32-S3 Relay-6CH — MQTT API
+  version: 1.0.0
+  description: |
+    Event-driven MQTT-Schnittstelle des Waveshare ESP32-S3-Relay-6CH.
+    Steuert einen dreiphasigen Heizstab (0–9000 W) über 6 Relais.
+
+    **Broker:** `192.168.178.218:1883` (Mosquitto, lokales Heimnetz)
+    **Bridge:** `waveshare_bridge.py` auf dem Pi leitet Befehle von
+    `https://heissa.de/waveshare/api.php` per MQTT an den ESP32 weiter.
+  contact:
+    email: gh@heissa.de
+
+defaultContentType: application/json
+
+servers:
+  heimnetz:
+    url: mqtt://192.168.178.218:1883
+    protocol: mqtt
+    description: Lokaler Mosquitto-Broker (Raspberry Pi, kellertreppe)
+    security: []
+
+channels:
+
+  waveshare/status:
+    description: |
+      ESP32 publiziert alle 30 Sekunden den vollständigen Gerätestatus.
+      Wird von `waveshare_bridge.py` abonniert und an heissa.de weitergeleitet.
+    publish:
+      summary: ESP32 sendet Vollstatus
+      operationId: onStatus
+      message:
+        $ref: '#/components/messages/StatusMessage'
+
+  waveshare/heizstab:
+    description: |
+      Setzt die Heizstab-Leistungsstufe (0–6). Die Relais-Bitmaske wird
+      automatisch aus der Stufe berechnet. Stufe 0 = alles aus.
+    subscribe:
+      summary: Heizstab-Stufe setzen
+      operationId: setHeizstufe
+      message:
+        $ref: '#/components/messages/HeizstabMessage'
+
+  waveshare/relay/{channel}:
+    description: Einzelnes Relais direkt schalten (unabhängig von der Stufen-Logik).
+    parameters:
+      channel:
+        description: Relais-Nummer 1–6
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 6
+    subscribe:
+      summary: Einzelnes Relais schalten
+      operationId: setRelay
+      message:
+        $ref: '#/components/messages/RelayMessage'
+
+  waveshare/relay/all:
+    description: Alle 6 Relais gleichzeitig ein- oder ausschalten.
+    subscribe:
+      summary: Alle Relais schalten
+      operationId: setAllRelays
+      message:
+        $ref: '#/components/messages/RelayAllMessage'
+
+components:
+
+  messages:
+
+    StatusMessage:
+      name: Status
+      title: Vollständiger ESP32-Status
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/StatusPayload'
+      examples:
+        - name: stufe2
+          summary: Heizstab auf Stufe 2 (3000 W), CH1+CH2 aktiv
+          payload:
+            CH1: 1
+            CH2: 1
+            CH3: 0
+            CH4: 0
+            CH5: 0
+            CH6: 0
+            STATUS: 3
+            STUFE: 2
+            WATT: 3000
+            UPTIME: 396
+
+    HeizstabMessage:
+      name: HeizstufeCommand
+      title: Heizstab-Stufe setzen
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/HeizstabPayload'
+      examples:
+        - name: stufe3
+          summary: 4500 W — CH1, CH2, CH3 einschalten
+          payload:
+            STUFE: 3
+        - name: aus
+          summary: Alles ausschalten
+          payload:
+            STUFE: 0
+        - name: max
+          summary: Vollleistung 9000 W
+          payload:
+            STUFE: 6
+
+    RelayMessage:
+      name: RelayCommand
+      title: Einzelnes Relais schalten
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/RelayPayload'
+      examples:
+        - name: ch6_on
+          summary: CH6 einschalten
+          payload:
+            CH6: 1
+        - name: ch3_off
+          summary: CH3 ausschalten
+          payload:
+            CH3: 0
+
+    RelayAllMessage:
+      name: RelayAllCommand
+      title: Alle Relais gleichzeitig schalten
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/RelayAllPayload'
+      examples:
+        - name: alle_aus
+          summary: Alle Relais ausschalten (Notaus)
+          payload:
+            ALL: 0
+        - name: alle_ein
+          summary: Alle Relais einschalten
+          payload:
+            ALL: 1
+
+  schemas:
+
+    StatusPayload:
+      type: object
+      required: [CH1, CH2, CH3, CH4, CH5, CH6, STATUS, STUFE, WATT, UPTIME]
+      properties:
+        CH1: { type: integer, enum: [0,1], description: "Relais 1 — +1500 W" }
+        CH2: { type: integer, enum: [0,1], description: "Relais 2 — +1500 W" }
+        CH3: { type: integer, enum: [0,1], description: "Relais 3 — +1500 W" }
+        CH4: { type: integer, enum: [0,1], description: "Relais 4 — +1500 W" }
+        CH5: { type: integer, enum: [0,1], description: "Relais 5 — +1500 W" }
+        CH6: { type: integer, enum: [0,1], description: "Relais 6 — +1500 W" }
+        STATUS:
+          type: integer
+          minimum: 0
+          maximum: 63
+          description: "Bitmaske: bit0=CH1 … bit5=CH6"
+        STUFE:
+          type: integer
+          minimum: 0
+          maximum: 6
+          description: |
+            Aktuelle Heizstab-Stufe:
+            0=0W, 1=1500W, 2=3000W, 3=4500W, 4=6000W, 5=7500W, 6=9000W
+        WATT:
+          type: integer
+          enum: [0, 1500, 3000, 4500, 6000, 7500, 9000]
+          description: Heizleistung in Watt
+        UPTIME:
+          type: integer
+          description: ESP32-Laufzeit in Sekunden seit letztem Reboot
+
+    HeizstabPayload:
+      type: object
+      required: [STUFE]
+      properties:
+        STUFE:
+          type: integer
+          minimum: 0
+          maximum: 6
+          description: |
+            Leistungsstufe:
+            | Stufe | Watt  | Relais         | Bitmaske |
+            |-------|-------|----------------|----------|
+            | 0     | 0     | alle aus       | 000000   |
+            | 1     | 1500  | CH1            | 000001   |
+            | 2     | 3000  | CH1+2          | 000011   |
+            | 3     | 4500  | CH1+2+3        | 000111   |
+            | 4     | 6000  | CH1+2+3+4      | 001111   |
+            | 5     | 7500  | CH1+2+3+4+5    | 011111   |
+            | 6     | 9000  | alle CH1–CH6   | 111111   |
+
+    RelayPayload:
+      type: object
+      minProperties: 1
+      maxProperties: 1
+      description: "Genau ein Feld: CH1…CH6 mit Wert 0 oder 1"
+      properties:
+        CH1: { type: integer, enum: [0,1] }
+        CH2: { type: integer, enum: [0,1] }
+        CH3: { type: integer, enum: [0,1] }
+        CH4: { type: integer, enum: [0,1] }
+        CH5: { type: integer, enum: [0,1] }
+        CH6: { type: integer, enum: [0,1] }
+
+    RelayAllPayload:
+      type: object
+      required: [ALL]
+      properties:
+        ALL:
+          type: integer
+          enum: [0, 1]
+          description: "0 = alle aus, 1 = alle ein"

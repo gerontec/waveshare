@@ -1,0 +1,284 @@
+openapi: 3.1.0
+
+info:
+  title: Waveshare ESP32-S3 Relay-6CH — Web API
+  version: 1.0.0
+  description: |
+    REST-API auf `heissa.de` als Mittler zwischen Browser-Frontend und dem
+    lokalen MQTT-Broker (192.168.178.218). Der lokale Bridge-Service
+    (`waveshare_bridge.py`) pushed ESP32-Status hierher und pollt
+    Steuerbefehle ab.
+
+    **Kein direkter Zugriff auf den ESP32 nötig** — alle Befehle laufen
+    über die Befehlswarteschlange (`data/cmd.json`).
+  contact:
+    email: gh@heissa.de
+  license:
+    name: MIT
+
+servers:
+  - url: https://heissa.de/waveshare
+    description: Produktionsserver
+
+tags:
+  - name: Frontend
+    description: Endpunkte für den Browser (kein API-Key)
+  - name: Bridge
+    description: Endpunkte für den lokalen Bridge-Service (API-Key erforderlich)
+
+paths:
+
+  /api.php:
+    get:
+      tags: [Frontend, Bridge]
+      summary: Status abfragen oder Befehl pollen
+      operationId: getAction
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [status, poll_cmd]
+          description: |
+            - `status` — letzten ESP32-Status zurückgeben (kein Key)
+            - `poll_cmd` — nächsten Befehl aus Queue holen und löschen (Key erforderlich)
+        - name: key
+          in: query
+          required: false
+          schema:
+            type: string
+          description: API-Key (nur für `poll_cmd`)
+          example: ws_bridge_2026
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/StatusResponse'
+                  - $ref: '#/components/schemas/PollCmdResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                status:
+                  summary: Aktueller ESP32-Status
+                  value:
+                    CH1: 1
+                    CH2: 1
+                    CH3: 0
+                    CH4: 0
+                    CH5: 0
+                    CH6: 0
+                    STATUS: 3
+                    STUFE: 2
+                    WATT: 3000
+                    UPTIME: 396
+                    _received: "2026-05-22T08:35:48+00:00"
+                poll_cmd_found:
+                  summary: Befehl in Queue vorhanden
+                  value:
+                    cmd:
+                      topic: waveshare/heizstab
+                      payload:
+                        STUFE: 3
+                      ts: 1716372948
+                poll_cmd_empty:
+                  summary: Queue leer
+                  value:
+                    cmd: null
+
+    post:
+      tags: [Frontend, Bridge]
+      summary: Befehl senden oder Status pushen
+      operationId: postAction
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [send_cmd, push]
+          description: |
+            - `send_cmd` — Befehl in Queue einreihen (Frontend, kein Key)
+            - `push` — ESP32-Status empfangen (Bridge, Key erforderlich)
+        - name: key
+          in: query
+          required: false
+          schema:
+            type: string
+          description: API-Key (nur für `push`)
+          example: ws_bridge_2026
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/SendCmdRequest'
+                - $ref: '#/components/schemas/PushRequest'
+            examples:
+              heizstab_stufe3:
+                summary: Heizstab auf Stufe 3 setzen (4500 W)
+                value:
+                  topic: waveshare/heizstab
+                  payload:
+                    STUFE: 3
+              relay6_on:
+                summary: CH6 einschalten
+                value:
+                  topic: waveshare/relay/6
+                  payload:
+                    CH6: 1
+              alles_aus:
+                summary: Alles ausschalten
+                value:
+                  topic: waveshare/heizstab
+                  payload:
+                    STUFE: 0
+              push_status:
+                summary: Bridge pushed Status
+                value:
+                  CH1: 1
+                  CH2: 1
+                  CH3: 0
+                  CH4: 0
+                  CH5: 0
+                  CH6: 0
+                  STATUS: 3
+                  STUFE: 2
+                  WATT: 3000
+                  UPTIME: 396
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/OkQueuedResponse'
+                  - $ref: '#/components/schemas/OkResponse'
+              examples:
+                send_cmd_ok:
+                  summary: Befehl eingereiht
+                  value:
+                    ok: true
+                    queued: 1
+                push_ok:
+                  summary: Status gespeichert
+                  value:
+                    ok: true
+        '400':
+          description: Ungültige Anfrage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Fehlender oder falscher API-Key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+
+    StatusResponse:
+      type: object
+      description: Letzter vom ESP32 empfangener Status
+      properties:
+        CH1: { type: integer, enum: [0,1], description: Relais 1 }
+        CH2: { type: integer, enum: [0,1], description: Relais 2 }
+        CH3: { type: integer, enum: [0,1], description: Relais 3 }
+        CH4: { type: integer, enum: [0,1], description: Relais 4 }
+        CH5: { type: integer, enum: [0,1], description: Relais 5 }
+        CH6: { type: integer, enum: [0,1], description: Relais 6 }
+        STATUS:
+          type: integer
+          description: Bitmaske aller Relais (bit0=CH1 … bit5=CH6)
+          example: 3
+        STUFE:
+          type: integer
+          minimum: 0
+          maximum: 6
+          description: Aktuelle Heizstab-Stufe
+        WATT:
+          type: integer
+          enum: [0,1500,3000,4500,6000,7500,9000]
+          description: Aktuelle Heizleistung in Watt
+        UPTIME:
+          type: integer
+          description: ESP32-Laufzeit in Sekunden
+        _received:
+          type: string
+          format: date-time
+          description: Empfangszeitpunkt auf heissa.de
+
+    PollCmdResponse:
+      type: object
+      properties:
+        cmd:
+          nullable: true
+          oneOf:
+            - $ref: '#/components/schemas/QueuedCommand'
+            - type: 'null'
+
+    QueuedCommand:
+      type: object
+      properties:
+        topic:
+          type: string
+          example: waveshare/heizstab
+        payload:
+          type: object
+          example: { STUFE: 3 }
+        ts:
+          type: integer
+          description: Unix-Timestamp der Einreihung
+
+    SendCmdRequest:
+      type: object
+      required: [topic, payload]
+      properties:
+        topic:
+          type: string
+          enum:
+            - waveshare/heizstab
+            - waveshare/relay/all
+            - waveshare/relay/1
+            - waveshare/relay/2
+            - waveshare/relay/3
+            - waveshare/relay/4
+            - waveshare/relay/5
+            - waveshare/relay/6
+          description: MQTT-Topic
+        payload:
+          type: object
+          description: MQTT-Payload (wird als JSON an ESP32 gesendet)
+
+    PushRequest:
+      $ref: '#/components/schemas/StatusResponse'
+
+    OkResponse:
+      type: object
+      properties:
+        ok: { type: boolean, example: true }
+
+    OkQueuedResponse:
+      type: object
+      properties:
+        ok: { type: boolean, example: true }
+        queued: { type: integer, description: Anzahl Befehle in Queue, example: 1 }
+
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string, example: "no data yet" }
+
+  securitySchemes:
+    ApiKeyQuery:
+      type: apiKey
+      in: query
+      name: key
+      description: API-Key `ws_bridge_2026` (nur für Bridge-Endpunkte)

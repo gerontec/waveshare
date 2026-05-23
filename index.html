@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waveshare ESP32 — Systemdokumentation</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+<style>
+  body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', sans-serif; }
+  h1,h2,h3 { color: #f0f6fc; }
+  .card { background: #161b22; border: 1px solid #30363d; margin-bottom: 1.5rem; }
+  .card-header { background: #21262d; border-bottom: 1px solid #30363d; font-weight: 600; }
+  code, pre { background: #0d1117; color: #79c0ff; border: 1px solid #30363d; border-radius: 6px; }
+  pre { padding: 1rem; font-size: 0.85rem; overflow-x: auto; }
+  .badge-get  { background: #1a7f37; }
+  .badge-post { background: #9a6700; }
+  .method { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+  .param-table th { background: #21262d; color: #8b949e; font-size: 0.8rem; }
+  .param-table td { font-size: 0.85rem; vertical-align: top; border-color: #30363d; }
+  .flow-box {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+    font-family: monospace; font-size: 0.85rem; padding: 1.2rem;
+    color: #8b949e; line-height: 1.8;
+  }
+  .flow-box .hi { color: #79c0ff; }
+  .flow-box .ok { color: #56d364; }
+  .flow-box .arrow { color: #f78166; }
+  a { color: #58a6ff; }
+  a:hover { color: #79c0ff; }
+  .live-badge { font-size: 0.75rem; }
+  #live-status { font-size: 0.85rem; }
+  .section-anchor { scroll-margin-top: 80px; }
+  .toc a { text-decoration: none; color: #8b949e; }
+  .toc a:hover { color: #58a6ff; }
+  .toc li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<nav class="navbar navbar-dark sticky-top" style="background:#161b22; border-bottom:1px solid #30363d">
+  <div class="container">
+    <span class="navbar-brand fw-bold">⚡ Waveshare ESP32-S3 Relay-6CH</span>
+    <div class="d-flex gap-2">
+      <a href="waveshare_doku.pdf" class="btn btn-sm btn-danger" target="_blank">📄 PDF (reportlab)</a>
+      <a href="waveshare_doku_latex.pdf" class="btn btn-sm btn-warning" target="_blank">📄 PDF (LaTeX)</a>
+      <a href="dashboard.php" class="btn btn-sm btn-outline-success">Dashboard</a>
+      <a href="api-docs.html" class="btn btn-sm btn-outline-info">📋 API Docs</a>
+      <a href="api.php?action=status" class="btn btn-sm btn-outline-secondary" target="_blank">Live JSON</a>
+    </div>
+  </div>
+</nav>
+
+<div class="container py-4" style="max-width:900px">
+
+  <!-- Hero -->
+  <div class="mb-4">
+    <h1 class="fw-bold mb-1">System&shy;dokumentation</h1>
+    <p class="text-muted">Waveshare ESP32-S3-Relay-6CH · Heizstab-Steuerung · MQTT-Bridge · Web-API</p>
+    <div class="d-flex gap-2 mt-2 flex-wrap">
+      <a href="waveshare_doku.pdf" target="_blank" class="btn btn-danger btn-sm">
+        📄 PDF (reportlab)
+      </a>
+      <a href="waveshare_doku_latex.pdf" target="_blank" class="btn btn-warning btn-sm">
+        📄 PDF (LaTeX + Graphviz)
+      </a>
+    </div>
+  </div>
+
+  <!-- Inhaltsverzeichnis -->
+  <div class="card mb-4">
+    <div class="card-header">Inhalt</div>
+    <div class="card-body">
+      <ul class="toc list-unstyled mb-0 row">
+        <li class="col-md-6"><a href="#konzept">1. Konzept &amp; Zielsetzung</a></li>
+        <li class="col-md-6"><a href="#hardware">2. Hardware</a></li>
+        <li class="col-md-6"><a href="#architektur">3. Systemarchitektur</a></li>
+        <li class="col-md-6"><a href="#datenfluss">4. Datenfluss</a></li>
+        <li class="col-md-6"><a href="#mqtt">5. MQTT-Topics</a></li>
+        <li class="col-md-6"><a href="#api">6. Web-API (api.php)</a></li>
+        <li class="col-md-6"><a href="#bridge">7. Bridge-Service</a></li>
+        <li class="col-md-6"><a href="#live">8. Live-Status</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 1. Konzept -->
+  <div class="card section-anchor" id="konzept">
+    <div class="card-header">1. Konzept &amp; Zielsetzung</div>
+    <div class="card-body">
+      <p>Ein <strong>Waveshare ESP32-S3-Relay-6CH</strong> steuert einen dreiphasigen Heizstab mit 6 Leistungsstufen (0–9000 W). Die Steuerung soll über das <strong>öffentliche Internet</strong> erreichbar sein, obwohl der MQTT-Broker und der ESP32 nur im lokalen Heimnetz (192.168.178.x) liegen.</p>
+      <p class="mb-0">Lösung: Eine <strong>Bridge</strong> auf dem lokalen MQTT-Broker-Pi abonniert die Gerätedaten und pushed sie regelmäßig an diesen öffentlichen Webserver. Steuerbefehle vom Frontend werden ebenfalls hier zwischengespeichert und von der Bridge in die andere Richtung weitergeleitet.</p>
+    </div>
+  </div>
+
+  <!-- 2. Hardware -->
+  <div class="card section-anchor" id="hardware">
+    <div class="card-header">2. Hardware</div>
+    <div class="card-body">
+      <table class="table table-sm table-dark param-table mb-0">
+        <thead><tr><th>Komponente</th><th>Details</th></tr></thead>
+        <tbody>
+          <tr><td><strong>ESP32-S3-Relay-6CH</strong></td><td>Waveshare; 6× Relais, RS485, MicroPython; CH1=GP1, CH2=GP2, CH3=GP41, CH4=GP42, CH5=GP45, CH6=GP46</td></tr>
+          <tr><td><strong>Heizstab</strong></td><td>3-phasig, 9000W max; 6 Stufen à +1500W per Relais-Bitmaske</td></tr>
+          <tr><td><strong>MQTT-Broker</strong></td><td>Mosquitto auf Raspberry Pi, 192.168.178.218:1883 (Hostname: kellertreppe)</td></tr>
+          <tr><td><strong>Bridge</strong></td><td>Python-Script auf dem Pi als systemd-Service (waveshare-bridge.service)</td></tr>
+          <tr><td><strong>Web-Frontend</strong></td><td>Apache/PHP auf heissa.de, dieser Server</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. Architektur -->
+  <div class="card section-anchor" id="architektur">
+    <div class="card-header">3. Systemarchitektur</div>
+    <div class="card-body">
+      <div class="flow-box">
+<span class="hi">┌─────────────────────────────────────────────────────────────────┐</span>
+<span class="hi">│                    HEIMNETZ  192.168.178.x                      │</span>
+<span class="hi">│                                                                 │</span>
+<span class="hi">│  ┌──────────────────────┐      ┌──────────────────────────┐    │</span>
+<span class="hi">│  │  Waveshare ESP32-S3  │      │  Raspberry Pi            │    │</span>
+<span class="hi">│  │  192.168.4.170       │      │  192.168.178.218         │    │</span>
+<span class="hi">│  │                      │      │                          │    │</span>
+<span class="hi">│  │  main.py             │ MQTT │  mosquitto (Broker)      │    │</span>
+<span class="hi">│  │  6× Relais           │─────▶│  waveshare-bridge.py     │    │</span>
+<span class="hi">│  │  Heizstab 0-9000W    │◀─────│  (systemd-Service)       │    │</span>
+<span class="hi">│  └──────────────────────┘      └──────────┬───────────────┘    │</span>
+<span class="hi">│                                           │ HTTPS               │</span>
+<span class="hi">└───────────────────────────────────────────┼─────────────────────┘</span>
+                                            │ POST /waveshare/api.php
+                                            ▼
+<span class="ok">┌─────────────────────────────────────────────────────────────────┐</span>
+<span class="ok">│                INTERNET  heissa.de                              │</span>
+<span class="ok">│                                                                 │</span>
+<span class="ok">│  /waveshare/                                                    │</span>
+<span class="ok">│  ├── api.php        ← Bridge pushed Status hierher              │</span>
+<span class="ok">│  │                  ← Bridge pollt Befehle hierher              │</span>
+<span class="ok">│  │                  ← Browser sendet Befehle hierher            │</span>
+<span class="ok">│  │   data/                                                      │</span>
+<span class="ok">│  │   ├── status.json   (letzter ESP32-Status)                  │</span>
+<span class="ok">│  │   └── cmd.json      (Befehlswarteschlange)                  │</span>
+<span class="ok">│  ├── dashboard.php  ← Browser-Dashboard (5s Auto-Refresh)      │</span>
+<span class="ok">│  └── index.html     ← diese Seite                              │</span>
+<span class="ok">│                          ▲                                      │</span>
+<span class="ok">│                          │ HTTPS                               │</span>
+<span class="ok">│                     Browser / Handy                            │</span>
+<span class="ok">└─────────────────────────────────────────────────────────────────┘</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Datenfluss -->
+  <div class="card section-anchor" id="datenfluss">
+    <div class="card-header">4. Datenfluss</div>
+    <div class="card-body row g-4">
+      <div class="col-md-6">
+        <h6 class="text-success">Status-Richtung (ESP32 → Browser)</h6>
+        <div class="flow-box" style="font-size:0.8rem">
+<span class="ok">ESP32</span> publiziert alle 30s:
+  Topic: <span class="hi">waveshare/status</span>
+  Payload: JSON mit CH1..CH6, STUFE, WATT…
+
+<span class="arrow">↓</span>
+<span class="ok">Bridge</span> empfängt via MQTT-Subscribe
+  → POST api.php?action=push
+  → speichert in <span class="hi">data/status.json</span>
+
+<span class="arrow">↓</span>
+<span class="ok">Browser</span> pollt alle 5s:
+  GET api.php?action=status
+  → liest status.json
+  → aktualisiert Dashboard
+        </div>
+      </div>
+      <div class="col-md-6">
+        <h6 class="text-warning">Steuer-Richtung (Browser → ESP32)</h6>
+        <div class="flow-box" style="font-size:0.8rem">
+<span class="ok">Browser</span> klickt Stufe-Button:
+  POST api.php?action=send_cmd
+  Payload: {topic, payload}
+  → speichert in <span class="hi">data/cmd.json</span>
+
+<span class="arrow">↓</span>
+<span class="ok">Bridge</span> pollt alle 3s:
+  GET api.php?action=poll_cmd&key=…
+  → holt nächsten Befehl + löscht ihn
+  → publish via MQTT
+
+<span class="arrow">↓</span>
+<span class="ok">ESP32</span> empfängt MQTT-Nachricht:
+  Topic: <span class="hi">waveshare/heizstab</span>
+  → setzt Relais-Bitmaske
+  → bestätigt via Status-Publish
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. MQTT -->
+  <div class="card section-anchor" id="mqtt">
+    <div class="card-header">5. MQTT-Topics (Broker 192.168.178.218:1883)</div>
+    <div class="card-body">
+      <table class="table table-sm table-dark param-table mb-3">
+        <thead><tr><th>Topic</th><th>Richtung</th><th>Payload-Beispiel</th><th>Beschreibung</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>waveshare/status</code></td>
+            <td>ESP32 → Broker</td>
+            <td><code>{"CH1":1,"CH2":1,"CH3":0,"CH4":0,"CH5":0,"CH6":0,"STATUS":3,"STUFE":2,"WATT":3000,"UPTIME":120}</code></td>
+            <td>Vollstatus alle 30s</td>
+          </tr>
+          <tr>
+            <td><code>waveshare/heizstab</code></td>
+            <td>Broker → ESP32</td>
+            <td><code>{"STUFE": 3}</code></td>
+            <td>Heizstab-Stufe 0–6 setzen (0=aus, 6=9000W)</td>
+          </tr>
+          <tr>
+            <td><code>waveshare/relay/1</code> .. <code>/6</code></td>
+            <td>Broker → ESP32</td>
+            <td><code>{"CH3": 1}</code></td>
+            <td>Einzelnes Relais schalten (0/1)</td>
+          </tr>
+          <tr>
+            <td><code>waveshare/relay/all</code></td>
+            <td>Broker → ESP32</td>
+            <td><code>{"ALL": 0}</code></td>
+            <td>Alle Relais gleichzeitig schalten</td>
+          </tr>
+        </tbody>
+      </table>
+      <h6>Heizstab-Stufen</h6>
+      <div class="d-flex flex-wrap gap-2">
+        <?php /* pure HTML */ ?>
+        <span class="badge bg-secondary">Stufe 0 = 0W (aus)</span>
+        <span class="badge" style="background:#1a4d2e">Stufe 1 = 1500W · CH1</span>
+        <span class="badge" style="background:#1a4d2e">Stufe 2 = 3000W · CH1+2</span>
+        <span class="badge" style="background:#4d3800">Stufe 3 = 4500W · CH1+2+3</span>
+        <span class="badge" style="background:#4d3800">Stufe 4 = 6000W · CH1+2+3+4</span>
+        <span class="badge" style="background:#4d1a00">Stufe 5 = 7500W · CH1–5</span>
+        <span class="badge bg-danger">Stufe 6 = 9000W · alle CH</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. API -->
+  <div class="card section-anchor" id="api">
+    <div class="card-header">6. Web-API — <a href="api.php" target="_blank">api.php</a></div>
+    <div class="card-body">
+      <p class="text-muted small mb-4">Basis-URL: <code>https://heissa.de/waveshare/api.php</code> · Alle Antworten: <code>Content-Type: application/json</code></p>
+
+      <!-- GET status -->
+      <div class="mb-4">
+        <h5><span class="method badge-get">GET</span> <code>?action=status</code></h5>
+        <p>Gibt den letzten vom ESP32 empfangenen Status zurück. Kein API-Key erforderlich.</p>
+        <pre>curl https://heissa.de/waveshare/api.php?action=status</pre>
+        <p class="text-muted small mb-1">Antwort:</p>
+        <pre>{
+  "CH1": 1, "CH2": 1, "CH3": 0, "CH4": 0, "CH5": 0, "CH6": 0,
+  "STATUS": 3,        <span style="color:#8b949e">// Bitmaske der aktiven Relais (bit0=CH1 .. bit5=CH6)</span>
+  "STUFE": 2,         <span style="color:#8b949e">// aktuelle Heizstab-Stufe (0–6)</span>
+  "WATT": 3000,       <span style="color:#8b949e">// aktuelle Heizleistung</span>
+  "UPTIME": 396,      <span style="color:#8b949e">// ESP32-Laufzeit in Sekunden</span>
+  "_received": "2026-05-22T08:35:48+00:00"  <span style="color:#8b949e">// Empfangszeitpunkt auf diesem Server</span>
+}</pre>
+        <p class="text-muted small">Fehlerfall (noch keine Daten): <code>{"error": "no data yet"}</code></p>
+      </div>
+
+      <!-- POST send_cmd -->
+      <div class="mb-4">
+        <h5><span class="method badge-post">POST</span> <code>?action=send_cmd</code></h5>
+        <p>Stellt einen MQTT-Befehl in die Warteschlange. Die Bridge auf dem Pi holt ihn binnen 3 Sekunden ab und sendet ihn an den ESP32. Kein API-Key erforderlich (Heimnetz-Dashboard).</p>
+        <table class="table table-sm table-dark param-table mb-2">
+          <thead><tr><th>Body-Feld</th><th>Typ</th><th>Beschreibung</th></tr></thead>
+          <tbody>
+            <tr><td><code>topic</code></td><td>string</td><td>MQTT-Topic, z.B. <code>waveshare/heizstab</code></td></tr>
+            <tr><td><code>payload</code></td><td>object</td><td>MQTT-Payload als JSON-Objekt</td></tr>
+          </tbody>
+        </table>
+        <p class="text-muted small mb-1">Heizstab auf Stufe 3 setzen (4500W):</p>
+        <pre>curl -X POST https://heissa.de/waveshare/api.php?action=send_cmd \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"waveshare/heizstab","payload":{"STUFE":3}}'</pre>
+        <p class="text-muted small mb-1">CH6 einschalten:</p>
+        <pre>curl -X POST https://heissa.de/waveshare/api.php?action=send_cmd \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"waveshare/relay/6","payload":{"CH6":1}}'</pre>
+        <p class="text-muted small mb-1">Alles ausschalten:</p>
+        <pre>curl -X POST https://heissa.de/waveshare/api.php?action=send_cmd \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"waveshare/heizstab","payload":{"STUFE":0}}'</pre>
+        <p class="text-muted small mb-1">Antwort:</p>
+        <pre>{"ok": true, "queued": 1}   <span style="color:#8b949e">// queued = Anzahl Befehle in Warteschlange</span></pre>
+      </div>
+
+      <!-- GET poll_cmd (Bridge) -->
+      <div class="mb-4">
+        <h5><span class="method badge-get">GET</span> <code>?action=poll_cmd&amp;key=…</code> <small class="text-muted">(Bridge-intern)</small></h5>
+        <p>Holt den nächsten Befehl aus der Warteschlange und löscht ihn. Wird exklusiv vom Bridge-Service verwendet. Erfordert API-Key.</p>
+        <pre>curl "https://heissa.de/waveshare/api.php?action=poll_cmd&key=ws_bridge_2026"</pre>
+        <p class="text-muted small mb-1">Antwort (Befehl vorhanden):</p>
+        <pre>{"cmd": {"topic": "waveshare/heizstab", "payload": {"STUFE": 3}, "ts": 1716372948}}</pre>
+        <p class="text-muted small mb-1">Antwort (Warteschlange leer):</p>
+        <pre>{"cmd": null}</pre>
+      </div>
+
+      <!-- POST push (Bridge) -->
+      <div class="mb-0">
+        <h5><span class="method badge-post">POST</span> <code>?action=push&amp;key=…</code> <small class="text-muted">(Bridge-intern)</small></h5>
+        <p>Bridge überträgt den aktuellen ESP32-Status. Wird exklusiv vom Bridge-Service verwendet. Erfordert API-Key.</p>
+        <pre>curl -X POST "https://heissa.de/waveshare/api.php?action=push&key=ws_bridge_2026" \
+  -H "Content-Type: application/json" \
+  -d '{"CH1":1,"CH2":0,...,"STUFE":1,"WATT":1500,"UPTIME":300}'</pre>
+        <p class="text-muted small mb-1">Antwort: <code>{"ok": true}</code></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Bridge -->
+  <div class="card section-anchor" id="bridge">
+    <div class="card-header">7. Bridge-Service (waveshare-bridge.service)</div>
+    <div class="card-body">
+      <p>Läuft als systemd-Service auf dem Raspberry Pi (192.168.178.218, Hostname: <em>kellertreppe</em>).</p>
+      <table class="table table-sm table-dark param-table mb-3">
+        <thead><tr><th>Eigenschaft</th><th>Wert</th></tr></thead>
+        <tbody>
+          <tr><td>Script</td><td><code>/home/pi/waveshare_bridge.py</code></td></tr>
+          <tr><td>Service</td><td><code>/etc/systemd/system/waveshare-bridge.service</code></td></tr>
+          <tr><td>MQTT-Subscribe</td><td><code>waveshare/status</code></td></tr>
+          <tr><td>Push-Intervall</td><td>Bei jedem MQTT-Status-Publish (alle ~30s)</td></tr>
+          <tr><td>Command-Poll</td><td>alle 3 Sekunden</td></tr>
+          <tr><td>API-Key</td><td><code>ws_bridge_2026</code></td></tr>
+        </tbody>
+      </table>
+      <p class="text-muted small mb-1">Logs anzeigen:</p>
+      <pre>ssh pi@192.168.178.218 "sudo journalctl -u waveshare-bridge -f"</pre>
+      <p class="text-muted small mb-1">Service-Status:</p>
+      <pre>ssh pi@192.168.178.218 "sudo systemctl status waveshare-bridge"</pre>
+    </div>
+  </div>
+
+  <!-- 8. Live-Status -->
+  <div class="card section-anchor" id="live">
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <span>8. Live-Status</span>
+      <span id="live-ts" class="text-muted small"></span>
+    </div>
+    <div class="card-body">
+      <div id="live-status" class="text-muted">Lade…</div>
+      <div class="mt-3 d-flex gap-2 flex-wrap">
+        <a href="dashboard.php" class="btn btn-success">Dashboard öffnen</a>
+        <a href="api.php?action=status" class="btn btn-outline-secondary" target="_blank">Roh-JSON</a>
+        <button class="btn btn-outline-primary" onclick="loadStatus()">Aktualisieren</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+async function loadStatus() {
+  try {
+    const r = await fetch('api.php?action=status&_=' + Date.now());
+    const d = await r.json();
+    if (d.error) { document.getElementById('live-status').textContent = 'Fehler: ' + d.error; return; }
+
+    const WATT = [0,1500,3000,4500,6000,7500,9000];
+    const wattColor = d.WATT > 7500 ? '#f85149' : d.WATT > 4500 ? '#e3b341' : '#3fb950';
+
+    let html = `<div class="row g-3">
+      <div class="col-auto">
+        <div style="font-size:2.5rem;font-weight:700;color:${wattColor}">${(d.WATT||0).toLocaleString('de-DE')} W</div>
+        <div class="text-muted small">Stufe ${d.STUFE||0} / 6</div>
+      </div>
+      <div class="col">
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-1">`;
+    for (let i = 1; i <= 6; i++) {
+      const on = d['CH'+i];
+      html += `<span class="badge" style="background:${on?'#1a7f37':'#30363d'};font-size:0.8rem">CH${i} ${on?'ON':'off'}</span>`;
+    }
+    html += `</div>
+        <div class="text-muted small mt-2">STATUS: <code>${((d.STATUS||0)>>>0).toString(2).padStart(6,'0')}</code> &nbsp;·&nbsp; Uptime: ${uptimeStr(d.UPTIME||0)} &nbsp;·&nbsp; IP: <code>${d.IP||'—'}</code></div>
+      </div>
+    </div>`;
+
+    document.getElementById('live-status').innerHTML = html;
+    if (d._received) {
+      document.getElementById('live-ts').textContent = 'Empfangen: ' + new Date(d._received).toLocaleString('de-DE');
+    }
+  } catch(e) {
+    document.getElementById('live-status').textContent = 'Verbindungsfehler: ' + e;
+  }
+}
+
+function uptimeStr(s) {
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s/60) + 'min';
+  return Math.floor(s/3600) + 'h ' + Math.floor((s%3600)/60) + 'min';
+}
+
+loadStatus();
+setInterval(loadStatus, 10000);
+</script>
+</body>
+</html>
